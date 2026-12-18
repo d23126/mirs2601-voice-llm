@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$JetsonHost = "mirs-agx",
+    [string]$JetsonHost = "100.64.96.104",
     [string]$RaspberryPiHost = $env:MIRS2601_RASPI_HOST,
     [string]$SshUser = "mirs2601",
     [int]$StartupTimeoutSeconds = 180,

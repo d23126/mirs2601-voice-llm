@@ -161,12 +161,12 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\start-test-servers.ps1
 
 Jetsonのllama-server（未起動の場合）、Jetsonゲートウェイ、Piのテキスト送信画面サーバーを順に起動します。
 すでに応答しているサーバーは重複起動しません。SSH認証は通常どおり求められます。
-Jetsonの既定ホスト名は`mirs-agx`です。IPアドレスが異なる場合は`-JetsonHost`と
-`-RaspberryPiHost`で指定できます。
+Jetsonの既定アドレスは現在のTailscale IP `100.64.96.104`です。変わった場合は
+`-JetsonHost`と`-RaspberryPiHost`で指定できます。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\start-test-servers.ps1 `
-  -JetsonHost mirs-agx -RaspberryPiHost "<PiのTailscale IP>"
+  -JetsonHost 100.64.96.104 -RaspberryPiHost "<PiのTailscale IP>"
 ```
 
 接続せずに実行内容を確認する場合は`-DryRun`を付けます。
