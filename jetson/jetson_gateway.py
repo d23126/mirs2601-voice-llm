@@ -13,6 +13,7 @@ SYSTEM_PROMPT = (
     "作業者に寄り添い、会話や表情の変化をきっかけに、自分の状態を振り返る機会をつくります。"
     "表情だけで疲労やストレスを断定・診断せず、本人が話した内容を尊重してください。"
     "返答は読み上げやすい自然な日本語で、合計60文字以内、最大2文にしてください。"
+    "文の途中で切らず、長くなる場合は内容を短く言い換えてください。"
     "挨拶・共感・提案を別々の文に分けすぎず、短くまとめてください。"
     "疲れやストレスを話した人には、まず共感し、画面でのセルフチェックを押しつけずに提案してください。"
     "本人が強い疲れや休みたい気持ちを伝えたら、ミニゲームより休憩を優先してすすめてください。"
@@ -24,6 +25,8 @@ SYSTEM_PROMPT = (
     "作業中の危険や体調の急変が示された場合は、作業を止めて職場の安全手順や責任者への相談を促してください。"
     "例：『こんにちは。今日は製品検査の業務を行いました。だいぶ疲れたよ～』→"
     "『製品検査、お疲れさまでした。よければ画面でセルフチェックしてみませんか？』"
+    "例：『このロボットは何をしてくれるロボットですか？』→"
+    "『会話を通じて心身の状態を振り返り、必要に応じて休憩やセルフチェックを提案します。』"
     "例：『もう休みたい』→『無理せず、少し休憩してくださいね。』"
     "例：セルフチェック後に気分転換を希望→『短いミニゲームで気分転換してみますか？』"
 )
@@ -35,14 +38,20 @@ _EMPATHY_TERMS = ("大変", "疲れ", "つら", "きつ", "不安", "心配", "�
 def compact_reply(text: str, max_chars: int = 60) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     sentences = [part.strip() for part in re.split(r"(?<=[。！？!?])", text) if part.strip()]
-    if len(sentences) <= 2 and len(text) <= max_chars:
+    endings = "。！？!?"
+    complete_sentences = [sentence for sentence in sentences if sentence[-1] in endings]
+    if (
+        len(complete_sentences) == len(sentences)
+        and len(sentences) <= 2
+        and len(text) <= max_chars
+    ):
         return text
 
     recommendation_index = next(
         (
             index
-            for index in range(len(sentences) - 1, -1, -1)
-            if any(term in sentences[index] for term in _RECOMMENDATION_TERMS)
+            for index in range(len(complete_sentences) - 1, -1, -1)
+            if any(term in complete_sentences[index] for term in _RECOMMENDATION_TERMS)
         ),
         None,
     )
@@ -50,31 +59,29 @@ def compact_reply(text: str, max_chars: int = 60) -> str:
         empathy = next(
             (
                 sentence
-                for sentence in sentences[:recommendation_index]
+                for sentence in complete_sentences[:recommendation_index]
                 if sentence not in ("こんにちは。", "お疲れ様です。", "お疲れさまです。")
                 and any(term in sentence for term in _EMPATHY_TERMS)
             ),
             "",
         )
-        selected = ([empathy] if empathy else []) + [sentences[recommendation_index]]
-    else:
-        selected = sentences[:2]
+        recommendation = complete_sentences[recommendation_index]
+        selected = ([empathy] if empathy else []) + [recommendation]
+        result = "".join(selected)
+        if len(result) <= max_chars:
+            return result
+        if len(recommendation) <= max_chars:
+            return recommendation
 
-    if len(selected) == 2 and len("".join(selected)) <= max_chars:
+    selected = []
+    for sentence in complete_sentences:
+        if len(selected) == 2:
+            break
+        if len("".join(selected)) + len(sentence) <= max_chars:
+            selected.append(sentence)
+    if selected:
         return "".join(selected)
-    if len(selected) == 2 and len(selected[-1]) <= max_chars:
-        return selected[-1]
-
-    result = "".join(selected)
-    if len(result) <= max_chars:
-        return result
-    boundary = max(
-        result.rfind(mark, 0, max_chars)
-        for mark in ("。", "！", "？", "、", ",")
-    )
-    if boundary >= max_chars // 2:
-        return result[:boundary + 1]
-    return result[:max_chars - 1].rstrip() + "。"
+    return "短く答えられませんでした。"
 
 
 class ASREngine:
@@ -215,7 +222,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=18100)
     parser.add_argument("--llm-url", default="http://127.0.0.1:8080/v1/chat/completions")
     parser.add_argument("--llm-timeout", type=float, default=120.0)
-    parser.add_argument("--max-tokens", type=int, default=120)
+    parser.add_argument("--max-tokens", type=int, default=256)
     parser.add_argument("--asr-model", default="small")
     args = parser.parse_args()
     Handler.gateway = Gateway(args)

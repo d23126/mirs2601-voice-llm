@@ -57,6 +57,8 @@ def test_process_text_returns_llm_reply(monkeypatch) -> None:
     assert "何かお手伝いできますか" in system_prompt
     assert "60文字以内" in system_prompt
     assert "最大2文" in system_prompt
+    assert "文の途中で切らず" in system_prompt
+    assert "このロボットは何をしてくれるロボットですか？" in system_prompt
 
 
 def test_compact_reply_keeps_empathy_and_actionable_suggestion() -> None:
@@ -72,3 +74,19 @@ def test_compact_reply_keeps_empathy_and_actionable_suggestion() -> None:
     assert sum(reply.count(mark) for mark in "。！？!?") <= 2
     assert "製品検査" in reply
     assert "セルフチェック" in reply
+
+
+def test_compact_reply_never_returns_an_incomplete_sentence() -> None:
+    truncated_reply = (
+        "作業中の危険や体調の急変があれば作業を止めて相談を促し、"
+        "疲労やストレスを感じている方にはセルフチェックや休憩、"
+    )
+
+    reply = jetson_gateway.compact_reply(truncated_reply)
+    with_previous_sentence = jetson_gateway.compact_reply(
+        "作業お疲れさまでした。" + truncated_reply
+    )
+
+    assert reply == "短く答えられませんでした。"
+    assert reply.endswith(("。", "！", "？", "!", "?"))
+    assert with_previous_sentence == "作業お疲れさまでした。"
