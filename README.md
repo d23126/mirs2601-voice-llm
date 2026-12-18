@@ -178,7 +178,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start-test-servers.ps1 -DryRu
 起動後、同じTailscaleネットワーク上のブラウザーで
 `http://<PiのTailscale IP>:18200/`を開きます。Pi側サーバーは`--no-speak`で起動します。
 ログはJetsonの`~/mirs_logs/jetson-gateway-autostart.log`と
-Piの`~/mirs_logs/raspi-text-server-autostart.log`に出力されます。
+Piの`~/mirs_logs/raspi-text-server-autostart.log`、ブラウザーの
+`~/mirs_logs/raspi-chromium-autostart.log`に出力されます。
 このコマンドはPCから実行したときにサーバーを起動するもので、Jetson/Piの電源投入時に
 自動起動するsystemd設定ではありません。JetsonのASR依存パッケージは`/dev/shm`上にあるため、
 Jetsonを再起動してそれらが消えた場合は、上記スクリプトが表示する案内に従ってREADMEの
@@ -192,7 +193,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\stop-test-servers.ps1
 ```
 
 Jetsonのポート18100/8080、Piのポート18200を確認し、想定したプロセスだけにSIGTERMを送ります。
-Jetsonの別サービス（例：ポート8000）は停止しません。サーバーを頻繁に使うなら起動したままでも構いませんが、
+Piのテスト用Chromiumキオスク画面も起動・停止します。Jetsonの別サービス（例：ポート8000）は停止しません。
+サーバーを頻繁に使うなら起動したままでも構いませんが、
 使わない間はJetsonのGPUメモリを空けるため停止するのがおすすめです。次回は起動コマンドを再実行してください。
 
 ## Raspberry Piの実マイク

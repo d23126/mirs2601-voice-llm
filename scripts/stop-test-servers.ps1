@@ -104,6 +104,52 @@ stop_listener 8080 "llama-server"
 $raspberryPiScript = @"
 set -euo pipefail
 
+stop_kiosk_browser() {
+    browser_pattern='^/snap/chromium/[^ ]*/usr/lib/chromium-browser/chrome .*--kiosk.*--user-data-dir=/tmp/mirs2601-pi-display-chromium'
+    pids=`$(pgrep -f "`$browser_pattern" || true)
+    if [ -z "`$pids" ]; then
+        echo "Pi kiosk browser is already stopped."
+        return 0
+    fi
+
+    for pid in `$pids; do
+        if [ ! -r "/proc/`$pid/cmdline" ]; then
+            echo "Browser process `$pid disappeared before it could be checked."
+            return 1
+        fi
+        cmd=`$(tr '\0' ' ' < "/proc/`$pid/cmdline")
+        case "`$cmd" in
+            /snap/chromium/*/usr/lib/chromium-browser/chrome*"--kiosk"*"--user-data-dir=/tmp/mirs2601-pi-display-chromium"*) ;;
+            *)
+                echo "Refusing to stop unexpected Chromium process (PID `$pid): `$cmd"
+                return 1
+                ;;
+        esac
+    done
+
+    for pid in `$pids; do
+        kill -TERM "`$pid"
+        echo "Closing Pi kiosk browser (PID `$pid)..."
+    done
+    for pid in `$pids; do
+        stopped=0
+        for attempt in {1..10}; do
+            if ! kill -0 "`$pid" 2>/dev/null; then
+                stopped=1
+                break
+            fi
+            sleep 1
+        done
+        if [ "`$stopped" -ne 1 ]; then
+            echo "Pi kiosk browser (PID `$pid) did not close after SIGTERM."
+            return 1
+        fi
+    done
+    echo "Pi kiosk browser closed."
+}
+
+stop_kiosk_browser
+
 port=18200
 listeners=`$(ss -ltnp 2>/dev/null | awk -v suffix=":`$port" '`$4 ~ (suffix "`$") { print }')
 if [ -z "`$listeners" ]; then

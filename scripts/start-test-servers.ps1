@@ -131,6 +131,48 @@ if [ "`$pi_ready" -ne 1 ]; then
     tail -n 40 "`$HOME/mirs_logs/raspi-text-server-autostart.log" 2>/dev/null || true
     exit 1
 fi
+
+browser_pattern='^/snap/chromium/[^ ]*/usr/lib/chromium-browser/chrome .*--kiosk.*--user-data-dir=/tmp/mirs2601-pi-display-chromium'
+browser_pid=`$(pgrep -f "`$browser_pattern" | head -n 1 || true)
+if [ -n "`$browser_pid" ]; then
+    echo "Pi kiosk browser is already running (PID `$browser_pid)."
+else
+    runtime_dir="/run/user/`$(id -u)"
+    xauth_file=`$(find "`$runtime_dir" -maxdepth 1 -type f -name '.mutter-Xwaylandauth.*' -print -quit)
+    if [ ! -S "`$runtime_dir/bus" ] || [ -z "`$xauth_file" ]; then
+        echo "Active Pi graphical session was not found; cannot start the kiosk browser."
+        exit 1
+    fi
+    mkdir -p "`$HOME/mirs_logs"
+    nohup env \
+        DISPLAY=:0 \
+        XAUTHORITY="`$xauth_file" \
+        XDG_RUNTIME_DIR="`$runtime_dir" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=`$runtime_dir/bus" \
+        WAYLAND_DISPLAY=wayland-0 \
+        /snap/bin/chromium \
+        --password-store=basic --ozone-platform=x11 --kiosk \
+        --no-first-run --no-default-browser-check \
+        --user-data-dir=/tmp/mirs2601-pi-display-chromium \
+        "http://$RaspberryPiHost`:18200/" \
+        > "`$HOME/mirs_logs/raspi-chromium-autostart.log" 2>&1 < /dev/null &
+fi
+
+browser_ready=0
+for attempt in {1..20}; do
+    browser_pid=`$(pgrep -f "`$browser_pattern" | head -n 1 || true)
+    if [ -n "`$browser_pid" ]; then
+        echo "Pi kiosk browser ready (PID `$browser_pid)."
+        browser_ready=1
+        break
+    fi
+    sleep 1
+done
+if [ "`$browser_ready" -ne 1 ]; then
+    echo "Pi kiosk browser did not start. Recent log output:"
+    tail -n 40 "`$HOME/mirs_logs/raspi-chromium-autostart.log" 2>/dev/null || true
+    exit 1
+fi
 "@
 
 Invoke-RemoteScript -Target $JetsonHost -Script $jetsonScript
