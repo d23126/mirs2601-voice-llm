@@ -75,6 +75,15 @@ python3 -m jetson.jetson_gateway --asr-model small --host 0.0.0.0 --port 18100
 WAVをJetsonへ送り、Jetson上のASRを通すときは`--asr-model small`を使用します。
 テキストだけを試す場合、ASRを読み込まないよう`--asr-model ""`を指定します。
 
+### 声掛け方針を変更する
+
+Jetsonの返答方針は`jetson/jetson_gateway.py`冒頭の`SYSTEM_PROMPT`で設定します。
+このプロジェクトでは、疲れやストレスの話が出たらセルフチェックを選択肢として案内し、
+本人が休みたい場合は休憩を優先します。ミニゲームはセルフチェック後や本人が望んだ場合の
+気分転換として提案し、押しつけたり効果を断定したりしません。返答は読み上げやすいよう
+合計60文字以内・最大2文を目安にします。
+設定を変更したら、Jetsonのゲートウェイを再起動してください。
+
 ## Raspberry Piで仮想データを試す
 
 PiまたはUbuntu PCから、仮想テキストをJetsonへ送ります。

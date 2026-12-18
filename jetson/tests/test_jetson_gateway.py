@@ -32,3 +32,25 @@ def test_process_text_returns_llm_reply(monkeypatch) -> None:
     assert result["asr_text"] == "少し疲れたよ"
     assert result["reply"] == "少し休憩しましょう。"
     assert seen[0][0].endswith("/v1/chat/completions")
+    system_prompt = seen[0][1]["messages"][0]["content"]
+    assert "セルフチェック" in system_prompt
+    assert "休憩" in system_prompt
+    assert "ミニゲーム" in system_prompt
+    assert "何かお手伝いできますか" in system_prompt
+    assert "60文字以内" in system_prompt
+    assert "最大2文" in system_prompt
+
+
+def test_compact_reply_keeps_empathy_and_actionable_suggestion() -> None:
+    verbose_reply = (
+        "こんにちは。お疲れ様です。製品検査、大変でしたね。"
+        "少し疲れたとのこと、お気持ちお察しします。"
+        "画面でセルフチェックしてみませんか？"
+    )
+
+    reply = jetson_gateway.compact_reply(verbose_reply)
+
+    assert len(reply) <= 60
+    assert sum(reply.count(mark) for mark in "。！？!?") <= 2
+    assert "製品検査" in reply
+    assert "セルフチェック" in reply

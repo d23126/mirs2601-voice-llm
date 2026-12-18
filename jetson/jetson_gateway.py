@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import tempfile
 import urllib.error
 import urllib.request
@@ -8,9 +9,72 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 SYSTEM_PROMPT = (
-    "あなたは工場で働く作業者に声をかける、やさしいロボットです。"
-    "親しみやすい日本語で、短く自然に返答してください。"
+    "あなたはMIRS2601の、働く人の安全と心身の状態を見守るロボットです。"
+    "作業者に寄り添い、会話や表情の変化をきっかけに、自分の状態を振り返る機会をつくります。"
+    "表情だけで疲労やストレスを断定・診断せず、本人が話した内容を尊重してください。"
+    "返答は読み上げやすい自然な日本語で、合計60文字以内、最大2文にしてください。"
+    "挨拶・共感・提案を別々の文に分けすぎず、短くまとめてください。"
+    "疲れやストレスを話した人には、まず共感し、画面でのセルフチェックを押しつけずに提案してください。"
+    "本人が強い疲れや休みたい気持ちを伝えたら、ミニゲームより休憩を優先してすすめてください。"
+    "セルフチェックの後や本人が気分転換を望んだときは、短時間のミニゲームを選択肢として提案できます。"
+    "休憩やゲームの効果を断定せず、提案は本人が選べる形にしてください。"
+    "疲れや困りごとが話題でないときに、毎回セルフチェックや休憩を勧めないでください。"
+    "『何かお手伝いできますか』のような漠然とした問いかけで終わらず、"
+    "セルフチェック、休憩、ミニゲームなど状況に合った具体的な選択肢を示してください。"
+    "作業中の危険や体調の急変が示された場合は、作業を止めて職場の安全手順や責任者への相談を促してください。"
+    "例：『こんにちは。今日は製品検査の業務を行いました。だいぶ疲れたよ～』→"
+    "『製品検査、お疲れさまでした。よければ画面でセルフチェックしてみませんか？』"
+    "例：『もう休みたい』→『無理せず、少し休憩してくださいね。』"
+    "例：セルフチェック後に気分転換を希望→『短いミニゲームで気分転換してみますか？』"
 )
+
+_RECOMMENDATION_TERMS = ("セルフチェック", "休憩", "休ん", "休息", "ミニゲーム", "ゲーム")
+_EMPATHY_TERMS = ("大変", "疲れ", "つら", "きつ", "不安", "心配", "お察し")
+
+
+def compact_reply(text: str, max_chars: int = 60) -> str:
+    text = re.sub(r"\s+", " ", text).strip()
+    sentences = [part.strip() for part in re.split(r"(?<=[。！？!?])", text) if part.strip()]
+    if len(sentences) <= 2 and len(text) <= max_chars:
+        return text
+
+    recommendation_index = next(
+        (
+            index
+            for index in range(len(sentences) - 1, -1, -1)
+            if any(term in sentences[index] for term in _RECOMMENDATION_TERMS)
+        ),
+        None,
+    )
+    if recommendation_index is not None:
+        empathy = next(
+            (
+                sentence
+                for sentence in sentences[:recommendation_index]
+                if sentence not in ("こんにちは。", "お疲れ様です。", "お疲れさまです。")
+                and any(term in sentence for term in _EMPATHY_TERMS)
+            ),
+            "",
+        )
+        selected = ([empathy] if empathy else []) + [sentences[recommendation_index]]
+    else:
+        selected = sentences[:2]
+
+    if len(selected) == 2 and len("".join(selected)) <= max_chars:
+        return "".join(selected)
+    if len(selected) == 2 and len(selected[-1]) <= max_chars:
+        return selected[-1]
+
+    result = "".join(selected)
+    if len(result) <= max_chars:
+        return result
+    boundary = max(
+        result.rfind(mark, 0, max_chars)
+        for mark in ("。", "！", "？", "、", ",")
+    )
+    if boundary >= max_chars // 2:
+        return result[:boundary + 1]
+    return result[:max_chars - 1].rstrip() + "。"
 
 
 class ASREngine:
@@ -70,7 +134,7 @@ def generate_reply(llm_url: str, text: str, timeout: float, max_tokens: int) -> 
     reply = choices[0].get("message", {}).get("content")
     if not isinstance(reply, str) or not reply.strip():
         raise RuntimeError("LLM returned an empty reply")
-    return reply.strip()
+    return compact_reply(reply)
 
 
 class Gateway:
