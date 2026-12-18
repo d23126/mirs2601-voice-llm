@@ -71,7 +71,8 @@ def synthesize_voicevox(text: str, speaker_id: int | None = None) -> bytes:
         if status.get("isAudioReady") is True:
             break
         if status.get("isAudioError") is True or status.get("success") is False:
-            raise RuntimeError("VOICEVOX synthesis failed")
+            detail = status.get("status") or "unknown error"
+            raise RuntimeError(f"VOICEVOX synthesis failed: {detail}")
         if time.monotonic() >= deadline:
             raise RuntimeError("VOICEVOX synthesis timed out")
         time.sleep(1)

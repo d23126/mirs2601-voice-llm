@@ -1,6 +1,12 @@
 import argparse
+from io import BytesIO
+import json
+import urllib.request
+
+import pytest
 
 from raspi import virtual_raspi
+from raspi.raspi_voice_client import synthesize_voicevox
 
 
 def test_virtual_text_calls_jetson_and_skips_speech(monkeypatch) -> None:
@@ -53,3 +59,32 @@ def test_virtual_audio_calls_jetson_audio_endpoint(monkeypatch) -> None:
     assert seen == [
         ("http://mirs-agx:18100/respond_audio", b"RIFFwav-data", 120.0)
     ]
+
+
+def test_voicevox_synthesis_error_includes_provider_status(monkeypatch) -> None:
+    responses = [
+        BytesIO(
+            json.dumps(
+                {
+                    "success": True,
+                    "audioStatusUrl": "https://example.test/status",
+                    "wavDownloadUrl": "https://example.test/audio.wav",
+                }
+            ).encode()
+        ),
+        BytesIO(
+            json.dumps(
+                {
+                    "success": True,
+                    "isAudioReady": False,
+                    "isAudioError": True,
+                    "status": "audioConcatFailed",
+                }
+            ).encode()
+        ),
+    ]
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: responses.pop(0))
+
+    with pytest.raises(RuntimeError, match="audioConcatFailed"):
+        synthesize_voicevox("テストです")
