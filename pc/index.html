@@ -25,11 +25,12 @@
 <body>
   <h1>MIRS2601 音声テスト</h1>
   <p class="hint">
-    <kbd>Space</kbd>を押している間、または録音ボタンを押している間に話してください。
-    離すと録音が止まります。内容を確認して<kbd>Enter</kbd>または送信ボタンでJetsonへ送ります。
+    録音ボタンをクリックして録音を開始し、もう一度クリックすると停止します。
+    または<kbd>Space</kbd>を押している間に話してください。録音後、内容を確認して
+    <kbd>Enter</kbd>または送信ボタンでJetsonへ送ります。
   </p>
   <div class="controls">
-    <button id="record" type="button">押して録音（Space長押し）</button>
+    <button id="record" type="button">録音開始（クリック / Space長押し）</button>
     <button id="send" type="button" disabled>Jetsonへ送信（Enter）</button>
   </div>
   <div id="status" role="status" aria-live="polite">準備完了。録音を始めてください。</div>
@@ -99,13 +100,13 @@
         recording = true;
         startedAt = performance.now();
         recordButton.classList.add("recording");
-        recordButton.textContent = "録音中… 離すと停止";
-        setStatus("録音中です。話し終わったらSpaceを離してください。");
+        recordButton.textContent = "録音中… クリックで停止 / Spaceを離して停止";
+        setStatus("録音中です。話し終わったら録音ボタンをクリックするかSpaceを離してください。");
       } catch (error) {
         holdActive = false;
         if (stream) stream.getTracks().forEach(track => track.stop());
         recordButton.classList.remove("recording");
-        recordButton.textContent = "押して録音（Space長押し）";
+        recordButton.textContent = "録音開始（クリック / Space長押し）";
         setStatus(`マイクを開始できません: ${error.message}`);
       }
     }
@@ -153,10 +154,13 @@
 
     async function endHold() {
       holdActive = false;
-      if (!recording) return;
+      if (!recording) {
+        setStatus("録音準備をキャンセルしました。もう一度録音ボタンをクリックしてください。");
+        return;
+      }
       recording = false;
       recordButton.classList.remove("recording");
-      recordButton.textContent = "押して録音（Space長押し）";
+      recordButton.textContent = "録音開始（クリック / Space長押し）";
       processor.disconnect();
       source.disconnect();
       silentGain.disconnect();
@@ -227,14 +231,13 @@
       }
     }
 
-    recordButton.addEventListener("pointerdown", event => {
-      event.preventDefault();
-      recordButton.setPointerCapture(event.pointerId);
-      beginHold();
+    recordButton.addEventListener("click", () => {
+      if (holdActive || recording) {
+        endHold();
+      } else {
+        beginHold();
+      }
     });
-    recordButton.addEventListener("pointerup", endHold);
-    recordButton.addEventListener("pointercancel", endHold);
-    recordButton.addEventListener("lostpointercapture", endHold);
     sendButton.addEventListener("click", sendToJetson);
 
     document.addEventListener("keydown", event => {
