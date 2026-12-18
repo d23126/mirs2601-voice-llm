@@ -52,6 +52,10 @@ jetson/
   jetson_gateway.py      HTTP受信、ASR、llama-server連携
   requirements.txt       Jetson側ASR依存
   tests/                 Jetson側のモックテスト
+pc/
+  web_mic_test.py        PCブラウザー録音テスト用ローカルサーバー
+  index.html             スペース長押し録音・Enter送信の画面
+  pc_voice_test.py       固定テキストを使ったPC音声テスト
 ```
 
 ## Jetsonへの導入・起動
@@ -69,10 +73,11 @@ curl -fsS http://127.0.0.1:8080/health
 ```bash
 cd ~/mirs2601-voice-llm
 python3 -m pip install --user -r jetson/requirements.txt
-python3 -m jetson.jetson_gateway --asr-model small --host 0.0.0.0 --port 18100
+python3 -m jetson.jetson_gateway --asr-model tiny --host 100.64.96.104 --port 18100
 ```
 
-WAVをJetsonへ送り、Jetson上のASRを通すときは`--asr-model small`を使用します。
+初回はASRモデルのダウンロードが必要です。`tiny`は容量を抑えたモデルです。
+認識精度を優先する場合は、より多くの空き容量が必要な`small`を指定してください。
 テキストだけを試す場合、ASRを読み込まないよう`--asr-model ""`を指定します。
 
 ### 声掛け方針を変更する
@@ -148,7 +153,7 @@ PC側：
 
 ```powershell
 cd "C:\path\to\mirs2601-voice-llm"
-python pc_voice_test.py
+python -m pc.pc_voice_test
 ```
 
 既定で「こんにちは。今日は製品検査の業務を行いました。だいぶ疲れたよ～」をJetsonへ送り、
@@ -156,13 +161,41 @@ python pc_voice_test.py
 文章を変える場合は`--text "..."`、JetsonのIPを変える場合は
 `--jetson-url http://<JetsonのTailscale IP>:18100`を指定します。
 
+## PCのマイクで録音してJetsonへ送る
+
+Jetson側でASRを有効にしてゲートウェイを起動します。初回はASRモデルのダウンロードが必要です。
+
+```bash
+cd ~/mirs2601-voice-llm
+python3 -m pip install --user -r jetson/requirements.txt
+python3 -m jetson.jetson_gateway \
+  --asr-model tiny --host 100.64.96.104 --port 18100
+```
+
+Windows PCで録音画面のローカルサーバーを起動します。
+
+```powershell
+cd "C:\path\to\mirs2601-voice-llm"
+python -m pc.web_mic_test --jetson-url http://100.64.96.104:18100
+```
+
+ブラウザーで`http://127.0.0.1:8765`を開き、マイクの使用を許可してください。
+Spaceを押している間に話し、Spaceを離して録音を止めてからEnterで送信します。
+「Jetsonへ送信」ボタンも使えます。Jetsonが音声認識とLLM処理を行い、
+認識文と返答を画面に表示した後、VOICEVOX音声をWindows PCのスピーカーで再生します。
+画面上部にJetson接続状態とASRの有効/無効が表示されます。ASRの初回利用ではJetsonに
+`faster-whisper`とモデルが必要で、モデル取得に空き容量とインターネット接続が必要です。
+空き容量が限られる場合は`tiny`を使い、インストール前にJetsonの空き容量を確認してください。
+
+この録音画面はPC上のlocalhostだけで待ち受けます。Jetsonへの通信はTailscale上のHTTPです。
+
 ## テスト
 
 リポジトリのルートで実行します。
 
 ```bash
 python3 -m pip install pytest
-python3 -m pytest raspi/tests jetson/tests -q
+python3 -m pytest pc/tests raspi/tests jetson/tests -q
 ```
 
 現在の自動テストは通信とLLMの呼び出しをモックし、物理マイク、実Pi、

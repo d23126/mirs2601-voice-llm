@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MIRS2601 音声テスト</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; }
+    body { max-width: 720px; margin: 3rem auto; padding: 0 1.25rem; color: #17212b; }
+    h1 { font-size: 1.7rem; }
+    .hint { color: #465563; line-height: 1.7; }
+    .controls { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.5rem 0; }
+    button { border: 0; border-radius: .6rem; padding: .8rem 1.1rem; font-size: 1rem; cursor: pointer; }
+    #record { background: #185abd; color: white; min-width: 16rem; }
+    #record.recording { background: #b42318; }
+    #send { background: #176b48; color: white; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    #status { min-height: 1.8rem; font-weight: 650; }
+    .card { border: 1px solid #d5dde5; border-radius: .6rem; padding: 1rem; margin-top: 1rem; }
+    .card h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+    .card p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+    kbd { border: 1px solid #bbc5cf; border-radius: .25rem; padding: .08rem .35rem; background: #f5f7f9; }
+  </style>
+</head>
+<body>
+  <h1>MIRS2601 音声テスト</h1>
+  <p class="hint">
+    <kbd>Space</kbd>を押している間、または録音ボタンを押している間に話してください。
+    離すと録音が止まります。内容を確認して<kbd>Enter</kbd>または送信ボタンでJetsonへ送ります。
+  </p>
+  <div class="controls">
+    <button id="record" type="button">押して録音（Space長押し）</button>
+    <button id="send" type="button" disabled>Jetsonへ送信（Enter）</button>
+  </div>
+  <div id="status" role="status" aria-live="polite">準備完了。録音を始めてください。</div>
+  <section class="card">
+    <h2>認識された音声</h2>
+    <p id="transcript">まだありません</p>
+  </section>
+  <section class="card">
+    <h2>Jetsonの返答</h2>
+    <p id="reply">まだありません</p>
+  </section>
+  <script>
+    const recordButton = document.querySelector("#record");
+    const sendButton = document.querySelector("#send");
+    const statusLine = document.querySelector("#status");
+    const transcript = document.querySelector("#transcript");
+    const reply = document.querySelector("#reply");
+    let holdActive = false;
+    let recording = false;
+    let processing = false;
+    let stream;
+    let context;
+    let source;
+    let processor;
+    let silentGain;
+    let samples = [];
+    let wavBlob;
+    let startedAt = 0;
+
+    function setStatus(message) {
+      statusLine.textContent = message;
+    }
+
+    async function beginHold() {
+      if (holdActive || recording || processing) return;
+      holdActive = true;
+      wavBlob = null;
+      sendButton.disabled = true;
+      samples = [];
+      setStatus("マイクの準備中...");
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+        if (!holdActive) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        context = new AudioContextClass();
+        await context.resume();
+        source = context.createMediaStreamSource(stream);
+        processor = context.createScriptProcessor(4096, 1, 1);
+        silentGain = context.createGain();
+        silentGain.gain.value = 0;
+        processor.onaudioprocess = event => {
+          if (recording) samples.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+        };
+        source.connect(processor);
+        processor.connect(silentGain);
+        silentGain.connect(context.destination);
+        recording = true;
+        startedAt = performance.now();
+        recordButton.classList.add("recording");
+        recordButton.textContent = "録音中… 離すと停止";
+        setStatus("録音中です。話し終わったらSpaceを離してください。");
+      } catch (error) {
+        holdActive = false;
+        if (stream) stream.getTracks().forEach(track => track.stop());
+        recordButton.classList.remove("recording");
+        recordButton.textContent = "押して録音（Space長押し）";
+        setStatus(`マイクを開始できません: ${error.message}`);
+      }
+    }
+
+    function resample(input, sourceRate, targetRate) {
+      const outputLength = Math.floor(input.length * targetRate / sourceRate);
+      const output = new Float32Array(outputLength);
+      const ratio = sourceRate / targetRate;
+      for (let i = 0; i < outputLength; i++) {
+        const position = i * ratio;
+        const left = Math.floor(position);
+        const fraction = position - left;
+        const right = Math.min(left + 1, input.length - 1);
+        output[i] = input[left] * (1 - fraction) + input[right] * fraction;
+      }
+      return output;
+    }
+
+    function encodeWav(samples16k) {
+      const bytesPerSample = 2;
+      const buffer = new ArrayBuffer(44 + samples16k.length * bytesPerSample);
+      const view = new DataView(buffer);
+      const writeText = (offset, text) => {
+        for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+      };
+      writeText(0, "RIFF");
+      view.setUint32(4, 36 + samples16k.length * bytesPerSample, true);
+      writeText(8, "WAVE");
+      writeText(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, 16000, true);
+      view.setUint32(28, 16000 * bytesPerSample, true);
+      view.setUint16(32, bytesPerSample, true);
+      view.setUint16(34, 16, true);
+      writeText(36, "data");
+      view.setUint32(40, samples16k.length * bytesPerSample, true);
+      for (let i = 0; i < samples16k.length; i++) {
+        const sample = Math.max(-1, Math.min(1, samples16k[i]));
+        view.setInt16(44 + i * bytesPerSample, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      }
+      return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    async function endHold() {
+      holdActive = false;
+      if (!recording) return;
+      recording = false;
+      recordButton.classList.remove("recording");
+      recordButton.textContent = "押して録音（Space長押し）";
+      processor.disconnect();
+      source.disconnect();
+      silentGain.disconnect();
+      stream.getTracks().forEach(track => track.stop());
+      const input = new Float32Array(samples.reduce((sum, chunk) => sum + chunk.length, 0));
+      let offset = 0;
+      for (const chunk of samples) {
+        input.set(chunk, offset);
+        offset += chunk.length;
+      }
+      const audioContextRate = context.sampleRate;
+      await context.close();
+      const mono16k = resample(input, audioContextRate, 16000);
+      wavBlob = encodeWav(mono16k);
+      const seconds = ((performance.now() - startedAt) / 1000).toFixed(1);
+      sendButton.disabled = wavBlob.size < 1000;
+      setStatus(`録音停止（${seconds}秒）。EnterでJetsonへ送信できます。`);
+    }
+
+    async function sendToJetson() {
+      if (recording || holdActive) {
+        setStatus("先にSpaceを離して録音を止めてください。");
+        return;
+      }
+      if (!wavBlob || processing) return;
+      processing = true;
+      sendButton.disabled = true;
+      setStatus("Jetsonへ送信中。音声認識とLLM処理を待っています...");
+      try {
+        const response = await fetch("/api/audio", {
+          method: "POST",
+          headers: { "Content-Type": "audio/wav" },
+          body: wavBlob
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Jetson request failed");
+        transcript.textContent = result.asr_text;
+        reply.textContent = result.reply;
+        setStatus("返答を受信しました。PCスピーカーでVOICEVOX再生中...");
+        const speechResponse = await fetch("/api/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: result.reply })
+        });
+        const speechResult = await speechResponse.json();
+        if (!speechResponse.ok) throw new Error(speechResult.error || "VOICEVOX playback failed");
+        setStatus("完了。もう一度録音できます。");
+      } catch (error) {
+        setStatus(`エラー: ${error.message}`);
+      } finally {
+        processing = false;
+        sendButton.disabled = !wavBlob;
+      }
+    }
+
+    async function checkJetson() {
+      try {
+        const response = await fetch("/api/health");
+        const health = await response.json();
+        if (!response.ok) throw new Error(health.detail || "gateway unavailable");
+        if (!health.asr) {
+          setStatus("Jetsonには接続できましたがASRが無効です。Jetsonで--asr-model tinyまたはsmallを指定して起動してください。");
+          return;
+        }
+        setStatus("Jetson接続済み。Spaceを押して録音できます。");
+      } catch (error) {
+        setStatus(`Jetsonに接続できません。先にゲートウェイを起動してください: ${error.message}`);
+      }
+    }
+
+    recordButton.addEventListener("pointerdown", event => {
+      event.preventDefault();
+      recordButton.setPointerCapture(event.pointerId);
+      beginHold();
+    });
+    recordButton.addEventListener("pointerup", endHold);
+    recordButton.addEventListener("pointercancel", endHold);
+    recordButton.addEventListener("lostpointercapture", endHold);
+    sendButton.addEventListener("click", sendToJetson);
+
+    document.addEventListener("keydown", event => {
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (!event.repeat) beginHold();
+      } else if (event.code === "Enter" && !event.repeat) {
+        event.preventDefault();
+        sendToJetson();
+      }
+    });
+    document.addEventListener("keyup", event => {
+      if (event.code === "Space") {
+        event.preventDefault();
+        endHold();
+      }
+    });
+    window.addEventListener("blur", endHold);
+    checkJetson();
+  </script>
+</body>
+</html>
