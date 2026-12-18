@@ -119,6 +119,34 @@ python3 -m raspi.mic_capture \
 録音後、WAVをJetsonへ送り、ASR/LLMの結果をPiでVOICEVOX再生します。
 音声デバイスが`default`でない場合は`arecord -l`で確認して指定します。
 
+## Windows PCからJetsonへ実リクエストする
+
+JetsonとPCが同じTailscale/LAN上にあり、Jetsonでゲートウェイが起動している状態で、
+PCスピーカーからLLM応答を再生できます。PowerShellから実行します。
+
+Jetson側（別のSSHターミナル）：
+
+```bash
+cd ~/mirs2601-voice-llm
+python3 -m jetson.jetson_gateway \
+  --asr-model "" --host 100.64.96.104 --port 18100
+```
+
+`100.64.96.104`は現在確認したJetsonのTailscale IPです。変わった場合は
+`tailscale ip -4`で確認し、`--host`とPC側URLの両方を更新してください。
+
+PC側：
+
+```powershell
+cd "C:\path\to\mirs2601-voice-llm"
+python pc_voice_test.py
+```
+
+既定で「こんにちは。今日は製品検査の業務を行いました。だいぶ疲れたよ～」をJetsonへ送り、
+返答を端末表示してからVOICEVOX音声をWindowsスピーカーで再生します。
+文章を変える場合は`--text "..."`、JetsonのIPを変える場合は
+`--jetson-url http://<JetsonのTailscale IP>:18100`を指定します。
+
 ## テスト
 
 リポジトリのルートで実行します。
