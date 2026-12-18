@@ -148,6 +148,53 @@ curl -X POST http://127.0.0.1:18200/virtual_text \
   -d '{"text":"少し疲れたよ"}'
 ```
 
+### Windows PCからJetsonとPiのテストサーバーをまとめて起動する
+
+Windows PCにOpenSSH Clientがあり、PCからJetsonとPiへSSH接続できる状態で、
+リポジトリのルートからPowerShellで実行します。
+PiのTailscale IPは、実行前に環境変数へ設定するか、スクリプト引数で渡してください。
+
+```powershell
+$env:MIRS2601_RASPI_HOST = "<PiのTailscale IP>"
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\start-test-servers.ps1
+```
+
+Jetsonのllama-server（未起動の場合）、Jetsonゲートウェイ、Piのテキスト送信画面サーバーを順に起動します。
+すでに応答しているサーバーは重複起動しません。SSH認証は通常どおり求められます。
+Jetsonの既定ホスト名は`mirs-agx`です。IPアドレスが異なる場合は`-JetsonHost`と
+`-RaspberryPiHost`で指定できます。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-test-servers.ps1 `
+  -JetsonHost mirs-agx -RaspberryPiHost "<PiのTailscale IP>"
+```
+
+接続せずに実行内容を確認する場合は`-DryRun`を付けます。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-test-servers.ps1 -DryRun
+```
+
+起動後、同じTailscaleネットワーク上のブラウザーで
+`http://<PiのTailscale IP>:18200/`を開きます。Pi側サーバーは`--no-speak`で起動します。
+ログはJetsonの`~/mirs_logs/jetson-gateway-autostart.log`と
+Piの`~/mirs_logs/raspi-text-server-autostart.log`に出力されます。
+このコマンドはPCから実行したときにサーバーを起動するもので、Jetson/Piの電源投入時に
+自動起動するsystemd設定ではありません。JetsonのASR依存パッケージは`/dev/shm`上にあるため、
+Jetsonを再起動してそれらが消えた場合は、上記スクリプトが表示する案内に従ってREADMEの
+ASR依存セットアップを再実行してください。
+
+テストを終えたら、PowerShellから次のコマンドでJetsonのゲートウェイとllama-server、
+Piのテキスト画面サーバーを停止できます。機器の電源は切りません。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\stop-test-servers.ps1
+```
+
+Jetsonのポート18100/8080、Piのポート18200を確認し、想定したプロセスだけにSIGTERMを送ります。
+Jetsonの別サービス（例：ポート8000）は停止しません。サーバーを頻繁に使うなら起動したままでも構いませんが、
+使わない間はJetsonのGPUメモリを空けるため停止するのがおすすめです。次回は起動コマンドを再実行してください。
+
 ## Raspberry Piの実マイク
 
 ```bash
