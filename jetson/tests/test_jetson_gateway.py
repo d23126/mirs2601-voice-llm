@@ -54,6 +54,9 @@ def test_process_text_returns_llm_reply(monkeypatch) -> None:
     assert "セルフチェック" in system_prompt
     assert "休憩" in system_prompt
     assert "ミニゲーム" in system_prompt
+    assert "セルフチェックを最初の提案にせず" in system_prompt
+    assert "ミニゲームをセルフチェック後だけの選択肢にしない" in system_prompt
+    assert "今日はゆっくり休憩してくださいね。" in system_prompt
     assert "何かお手伝いできますか" in system_prompt
     assert "60文字以内" in system_prompt
     assert "最大2文" in system_prompt
