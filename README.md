@@ -1,0 +1,147 @@
+# MIRS2601 Voice LLM
+
+Raspberry Piから音声または文字を送り、Jetsonで音声認識とローカルLLM処理を行い、
+返答をRaspberry PiのスピーカーからVOICEVOXで再生するプロジェクトです。
+
+```text
+マイク/仮想テキスト
+   │ Raspberry Pi: 録音・仮想入力
+   │ HTTP over Tailscale/LAN
+   ▼
+Jetson: 音声認識(音声の場合) → llama.cpp LLM
+   │ HTTP JSON response（認識テキスト、返答テキスト）
+   ▼
+Raspberry Pi: VOICEVOX Web APIで音声合成 → aplayで再生
+```
+
+## どの機器が何を担当するか
+
+| 機器 | 担当 | 主なファイル |
+|---|---|---|
+| Raspberry Pi 4/5 | マイク録音、仮想入力、Jetsonへの送信、返答表示、VOICEVOX再生 | `raspi/` |
+| Jetson | WAVの日本語音声認識、ローカルLLM推論、返答テキスト生成 | `jetson/` |
+
+Raspberry Piは録音と再生に専念し、計算量の大きいASRとLLMをJetsonへ集約します。
+音声は16 kHz、モノラル、16-bit PCMのWAVを想定しています。
+5秒分はWAVヘッダーを除き約160 KBです。
+
+## 通信仕様
+
+現在はHTTPのリクエスト/レスポンス方式です。ストリーミングではなく、
+JetsonでASRとLLMが終わった後に一度で返答します。
+
+| 方向 | Endpoint | Content-Type | 内容 |
+|---|---|---|---|
+| Pi → Jetson | `POST /respond_text` | `application/json` | `{"text":"少し疲れたよ"}` |
+| Pi → Jetson | `POST /respond_audio` | `application/octet-stream` | WAVファイルの生バイト列 |
+| Jetson → Pi | 上記HTTPレスポンス | `application/json` | `{"status":"ok","asr_text":"認識文","reply":"返答"}` |
+| Pi → Jetson | `GET /health` | — | Jetsonゲートウェイの状態 |
+
+既定URLは`http://mirs-agx:18100`です。`mirs-agx`が名前解決できない場合は、
+JetsonのLAN/Tailscale IPを`--jetson-url`で指定してください。
+
+## リポジトリ構成
+
+```text
+raspi/
+  raspi_voice_client.py  HTTP通信、VOICEVOX Web API、ALSA再生
+  virtual_raspi.py       仮想テキスト/WAV、仮想Pi HTTP入力
+  mic_capture.py         マイク録音とJetson送信
+  tests/                 Raspberry Pi側のモックテスト
+jetson/
+  jetson_gateway.py      HTTP受信、ASR、llama-server連携
+  requirements.txt       Jetson側ASR依存
+  tests/                 Jetson側のモックテスト
+```
+
+## Jetsonへの導入・起動
+
+Jetsonでは既存のllama-server用起動スクリプトを使います。
+
+```bash
+cd ~/mirs_voice/jetson
+./mirs.sh start
+curl -fsS http://127.0.0.1:8080/health
+```
+
+このリポジトリをJetsonのホームへコピーした後、ASR依存を入れてゲートウェイを起動します。
+
+```bash
+cd ~/mirs2601-voice-llm
+python3 -m pip install --user -r jetson/requirements.txt
+python3 -m jetson.jetson_gateway --asr-model small --host 0.0.0.0 --port 18100
+```
+
+WAVをJetsonへ送り、Jetson上のASRを通すときは`--asr-model small`を使用します。
+テキストだけを試す場合、ASRを読み込まないよう`--asr-model ""`を指定します。
+
+## Raspberry Piで仮想データを試す
+
+PiまたはUbuntu PCから、仮想テキストをJetsonへ送ります。
+
+```bash
+cd ~/mirs2601-voice-llm
+python3 -m raspi.virtual_raspi \
+  --jetson-url http://mirs-agx:18100 \
+  --text "少し疲れたよ"
+```
+
+ASRテキストとLLM返答が表示され、VOICEVOX音声がPiの既定スピーカーから再生されます。
+音を出さず通信とテキストだけ確認するには`--no-speak`を付けます。
+
+WAVファイルを送る例：
+
+```bash
+python3 -m raspi.virtual_raspi \
+  --jetson-url http://mirs-agx:18100 \
+  --audio-file virtual.wav
+```
+
+Piへの仮想入力HTTPサーバーも起動できます。
+
+```bash
+python3 -m raspi.virtual_raspi --serve --host 127.0.0.1 --port 18200
+curl -X POST http://127.0.0.1:18200/virtual_text \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"少し疲れたよ"}'
+```
+
+## Raspberry Piの実マイク
+
+```bash
+sudo apt install -y alsa-utils
+arecord -l
+python3 -m raspi.mic_capture \
+  --jetson-url http://mirs-agx:18100 \
+  --device default --duration 5
+```
+
+録音後、WAVをJetsonへ送り、ASR/LLMの結果をPiでVOICEVOX再生します。
+音声デバイスが`default`でない場合は`arecord -l`で確認して指定します。
+
+## テスト
+
+リポジトリのルートで実行します。
+
+```bash
+python3 -m pip install pytest
+python3 -m pytest raspi/tests jetson/tests -q
+```
+
+現在の自動テストは通信とLLMの呼び出しをモックし、物理マイク、実Pi、
+Jetson上のASRモデル、スピーカーそのものはモックテスト対象外です。
+
+## 音声・ネットワーク上の注意
+
+- `/respond_audio`と`/respond_text`は現在HTTPで、認証もありません。
+  信頼できるLAN/Tailscale内だけで使用し、ルーターのポートを開放しないでください。
+- 音声入力はPiからJetsonへ送られ、Jetson上でASRされます。
+- VOICEVOX Web APIを使う場合、**返答テキスト**は外部サービスへ送られます。
+  マイク音声そのものはVOICEVOXへ送信されません。
+- VOICEVOX Web APIは非公式サービスです。利用規約、レート制限、音声クレジットを確認してください。
+- 既存の`~/mirs_voice/jetson/mirs.sh`やLLMモデルはJetson側に別途必要です。
+
+## ライセンス
+
+オリジナルのプロジェクトファイルには同梱の`LICENSE`が適用されます。
+第三者ライブラリ、モデル、VOICEVOXサービス等には適用されず、提供元の規約に従います。

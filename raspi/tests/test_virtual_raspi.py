@@ -1,0 +1,55 @@
+import argparse
+
+from raspi import virtual_raspi
+
+
+def test_virtual_text_calls_jetson_and_skips_speech(monkeypatch) -> None:
+    seen = []
+
+    def fake_post_json(url, payload, timeout):
+        seen.append((url, payload, timeout))
+        return {"status": "ok", "asr_text": "少し疲れたよ", "reply": "休憩しましょう。"}
+
+    monkeypatch.setattr("raspi.virtual_raspi.post_json", fake_post_json)
+    args = argparse.Namespace(
+        jetson_url="http://mirs-agx:18100",
+        jetson_timeout=120.0,
+        speaker_id=-1,
+        audio_device="",
+        no_speak=True,
+    )
+
+    result = virtual_raspi.VirtualRaspi(args).process_text("少し疲れたよ")
+
+    assert result["reply"] == "休憩しましょう。"
+    assert seen == [
+        (
+            "http://mirs-agx:18100/respond_text",
+            {"text": "少し疲れたよ"},
+            120.0,
+        )
+    ]
+
+
+def test_virtual_audio_calls_jetson_audio_endpoint(monkeypatch) -> None:
+    seen = []
+
+    def fake_post_audio(url, audio, timeout):
+        seen.append((url, audio, timeout))
+        return {"status": "ok", "asr_text": "疲れました", "reply": "休憩しましょう。"}
+
+    monkeypatch.setattr("raspi.virtual_raspi.post_audio", fake_post_audio)
+    args = argparse.Namespace(
+        jetson_url="http://mirs-agx:18100",
+        jetson_timeout=120.0,
+        speaker_id=-1,
+        audio_device="",
+        no_speak=True,
+    )
+
+    result = virtual_raspi.VirtualRaspi(args).process_audio(b"RIFFwav-data")
+
+    assert result["asr_text"] == "疲れました"
+    assert seen == [
+        ("http://mirs-agx:18100/respond_audio", b"RIFFwav-data", 120.0)
+    ]
