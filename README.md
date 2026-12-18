@@ -80,6 +80,19 @@ python3 -m jetson.jetson_gateway --asr-model tiny --host 100.64.96.104 --port 18
 認識精度を優先する場合は、より多くの空き容量が必要な`small`を指定してください。
 テキストだけを試す場合、ASRを読み込まないよう`--asr-model ""`を指定します。
 
+Jetsonのストレージに空きがない場合は、パッケージとモデルをRAM上に置いて一時的に試せます。
+再起動すると消えるため、継続利用する場合は通常のインストール方法を使ってください。
+
+```bash
+mkdir -p /dev/shm/mirs2601-asr-packages /dev/shm/mirs2601-asr-cache
+python3 -m pip install --target=/dev/shm/mirs2601-asr-packages \
+  --no-cache-dir -r jetson/requirements.txt
+PYTHONPATH=/dev/shm/mirs2601-asr-packages \
+HF_HOME=/dev/shm/mirs2601-asr-cache \
+  python3 -m jetson.jetson_gateway \
+  --asr-model tiny --host 100.64.96.104 --port 18100
+```
+
 ### 声掛け方針を変更する
 
 Jetsonの返答方針は`jetson/jetson_gateway.py`冒頭の`SYSTEM_PROMPT`で設定します。
