@@ -125,10 +125,23 @@ python3 -m raspi.virtual_raspi \
   --audio-file virtual.wav
 ```
 
-Piへの仮想入力HTTPサーバーも起動できます。
+Piへの仮想入力HTTPサーバーを起動すると、HTML画面からテキストを送信できます。
+返答はPiのブラウザーに30秒間表示し、音声合成は行いません。
 
 ```bash
-python3 -m raspi.virtual_raspi --serve --host 127.0.0.1 --port 18200
+python3 -m raspi.virtual_raspi \
+  --serve --no-speak \
+  --jetson-url http://100.64.96.104:18100 \
+  --host 127.0.0.1 --port 18200
+```
+
+Piのブラウザーで`http://127.0.0.1:18200`を開きます。別のPCのブラウザーから見る場合は、
+`--host 0.0.0.0`で起動し、`http://<PiのIPアドレス>:18200`を開いてください。
+同じLAN/Tailscaleなど信頼できるネットワーク内だけで使用します。
+
+コマンドラインからのテストもできます。
+
+```bash
 curl -X POST http://127.0.0.1:18200/virtual_text \
   -H 'Content-Type: application/json' \
   -d '{"text":"少し疲れたよ"}'

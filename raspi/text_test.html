@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jetson テキスト送信テスト</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; }
+    body { max-width: 720px; margin: 3rem auto; padding: 0 1.25rem; color: #17212b; }
+    textarea { box-sizing: border-box; width: 100%; min-height: 7rem; padding: .75rem; font: inherit; }
+    button { margin-top: .75rem; border: 0; border-radius: .5rem; padding: .7rem 1rem; background: #185abd; color: white; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; }
+    section { border: 1px solid #d5dde5; border-radius: .6rem; padding: 1rem; margin-top: 1rem; }
+    h2 { font-size: 1rem; margin: 0 0 .5rem; }
+    p { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.5rem; margin: 0; }
+  </style>
+</head>
+<body>
+  <h1>Jetson テキスト送信テスト</h1>
+  <form id="send-form">
+    <label for="message">送信するテキスト</label>
+    <textarea id="message" required></textarea>
+    <button id="send" type="submit">Jetsonへ送信</button>
+  </form>
+  <section>
+    <h2>送信したテキスト</h2>
+    <p id="sent"></p>
+  </section>
+  <section>
+    <h2>Jetsonから受け取ったテキスト</h2>
+    <p id="received"></p>
+  </section>
+  <script>
+    const form = document.querySelector("#send-form");
+    const input = document.querySelector("#message");
+    const sendButton = document.querySelector("#send");
+    const sent = document.querySelector("#sent");
+    const received = document.querySelector("#received");
+    let clearTimer;
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+
+      clearTimeout(clearTimer);
+      sent.textContent = text;
+      received.textContent = "";
+      sendButton.disabled = true;
+      try {
+        const response = await fetch("/virtual_text", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "Jetsonへの送信に失敗しました");
+        received.textContent = result.reply;
+      } catch (error) {
+        received.textContent = `送信エラー: ${error.message}`;
+      } finally {
+        sendButton.disabled = false;
+        clearTimer = setTimeout(() => {
+          sent.textContent = "";
+          received.textContent = "";
+        }, 30000);
+      }
+    });
+  </script>
+</body>
+</html>

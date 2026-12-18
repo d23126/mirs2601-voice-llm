@@ -1,6 +1,7 @@
 import argparse
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from .raspi_voice_client import play_wav, post_audio, post_json, synthesize_voicevox
 
@@ -48,6 +49,18 @@ class VirtualRaspi:
 
 class Handler(BaseHTTPRequestHandler):
     raspi = None
+
+    def do_GET(self) -> None:
+        if self.path not in ("/", "/index.html"):
+            self.send_json(404, {"status": "error", "detail": "not found"})
+            return
+        page = Path(__file__).with_name("text_test.html").read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(page)))
+        self.end_headers()
+        self.wfile.write(page)
 
     def send_json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
