@@ -84,7 +84,7 @@ class ASREngine:
         try:
             from faster_whisper import WhisperModel
 
-            self.engine = WhisperModel(model, device="cuda", compute_type="int8")
+            self.engine = WhisperModel(model, device="auto", compute_type="int8")
         except ImportError:
             try:
                 import whisper

@@ -1,9 +1,27 @@
 import argparse
 import json
+import sys
+import types
 from io import BytesIO
 import urllib.request
 
 from jetson import jetson_gateway
+
+
+def test_asr_automatically_selects_available_device(monkeypatch) -> None:
+    options = {}
+
+    class FakeWhisperModel:
+        def __init__(self, model, **kwargs):
+            options.update(model=model, **kwargs)
+
+    fake_module = types.ModuleType("faster_whisper")
+    fake_module.WhisperModel = FakeWhisperModel
+    monkeypatch.setitem(sys.modules, "faster_whisper", fake_module)
+
+    jetson_gateway.ASREngine("tiny")
+
+    assert options == {"model": "tiny", "device": "auto", "compute_type": "int8"}
 
 
 def test_process_text_returns_llm_reply(monkeypatch) -> None:
